@@ -274,16 +274,15 @@ final class MigrationHistoryTest extends TestCase
         $this->pdo->exec(
             "INSERT INTO migrations (name, batch, applied_time) VALUES ('20260501000000_create_users_table', 1, '2026-09-14 10:30:05')",
         );
+        // Made before the limit is lowered, which would also stop the check of the table name.
+        $history        = new MigrationHistory($this->connection, 'migrations');
         $backtrackLimit = \ini_get('pcre.backtrack_limit');
         $jit            = \ini_get('pcre.jit');
         ini_set('pcre.backtrack_limit', '1');
         ini_set('pcre.jit', '0');
 
         try {
-            $thrown = $this->assertThrows(
-                UnexpectedValueException::class,
-                fn () => new MigrationHistory($this->connection, 'migrations')->records(),
-            );
+            $thrown = $this->assertThrows(UnexpectedValueException::class, fn () => $history->records());
         } finally {
             ini_set('pcre.backtrack_limit', (string) $backtrackLimit);
             ini_set('pcre.jit', (string) $jit);
