@@ -1,0 +1,32 @@
+{
+    "$schema": "./vendor/infection/infection/resources/schema.json",
+    "source": {
+        "directories": [
+            "src"
+        ]
+    },
+    "timeout": 10,
+    // Infection counts a mutant that never ends as detected, although no test has
+    // failed. Put a test that fails before the one that hangs.
+    "maxTimeouts": 0,
+    "logs": {
+        "text": "build/infection/infection.log",
+        "json": "build/infection/infection.json"
+    },
+    "tmpDir": "build/infection/tmp",
+    "initialTestsPhpOptions": "-d memory_limit=-1",
+    "minMsi": 100,
+    "minCoveredMsi": 100,
+    "mutators": {
+        "@default": true,
+        "CastString": {
+            // stream_get_contents() returns false only if reading the pipe fails, which no
+            // test can bring about. The cast is there for the type.
+            "ignore": [
+                "Sloop\\Migration\\Command\\PhpSyntax::error"
+            ]
+        }
+    },
+    "testFramework": "phpunit",
+    "testFrameworkOptions": "--testsuite=Unit"
+}
