@@ -46,9 +46,10 @@ final readonly class MakeMigrationCommand
         }
 
         $directory = $project->basePath . \DIRECTORY_SEPARATOR . MigratorFactory::DIRECTORY;
-        $file      = MigrationFile::fromPath($directory . \DIRECTORY_SEPARATOR . date('YmdHis') . '_' . $name . '.php');
+        $others    = is_dir($directory) ? new MigrationDirectory($directory)->files() : [];
+        $file      = MigrationFile::fromPath($directory . \DIRECTORY_SEPARATOR . self::version($others) . '_' . $name . '.php');
         $source    = self::source($file->className);
-        $problem   = self::takenBy($file->className, $directory) ?? new PhpSyntax(\PHP_BINARY)->error($source);
+        $problem   = self::takenBy($file->className, $others) ?? new PhpSyntax(\PHP_BINARY)->error($source);
         if ($problem !== null) {
             return CommandResult::error('A migration cannot be named ' . $name . ': ' . $problem);
         }
@@ -97,21 +98,40 @@ final readonly class MakeMigrationCommand
     }
 
     /**
+     * Find the time for the name of the file.
+     *
+     * It is the next second that no other migration has. Those with the same
+     * time would run in the order of their descriptions, not as they were created.
+     *
+     * @param  list<MigrationFile> $others Files of the other migrations
+     * @return string
+     */
+    private static function version(array $others): string
+    {
+        $taken = array_column($others, 'version');
+        $time  = time();
+        while (\in_array(date('YmdHis', $time), $taken, true)) {
+            ++$time;
+        }
+
+        return date('YmdHis', $time);
+    }
+
+    /**
      * Find what already has the name of the class.
      *
-     * @param  string      $className Name of the class
-     * @param  string      $directory Directory of the migrations, which need not exist
-     * @return string|null Null if nothing has it
-     * @throws Throwable   If the directory cannot be read, or a file in it breaks the naming convention
+     * @param  string              $className Name of the class
+     * @param  list<MigrationFile> $others    Files of the other migrations
+     * @return string|null         Null if nothing has it
      */
-    private static function takenBy(string $className, string $directory): ?string
+    private static function takenBy(string $className, array $others): ?string
     {
         // The migrator does not autoload either.
         if (class_exists($className, false) || interface_exists($className, false) || trait_exists($className, false)) {
             return 'PHP already has something called ' . $className . '.';
         }
 
-        foreach (is_dir($directory) ? new MigrationDirectory($directory)->files() : [] as $file) {
+        foreach ($others as $file) {
             // Names of classes are case-insensitive.
             if (strtolower($file->className) === strtolower($className)) {
                 return $file->name . '.php already declares the class ' . $file->className . '.';
@@ -123,6 +143,8 @@ final readonly class MakeMigrationCommand
 
     /**
      * Write the file, and create the directory for the first one.
+     *
+     * A file that is written only in part is deleted, because it would stop the next migrate.
      *
      * @param  string           $directory Directory of the migrations
      * @param  string           $path      Path of the file
@@ -138,6 +160,10 @@ final readonly class MakeMigrationCommand
         }
 
         if (file_put_contents($path, $source) !== \strlen($source)) {
+            if (is_file($path)) {
+                unlink($path);
+            }
+
             throw new RuntimeException('The file ' . $path . ' could not be written.');
         }
     }

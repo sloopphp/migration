@@ -9,10 +9,12 @@ use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Sloop\Console\CommandResult;
+use Sloop\Console\Project;
 use Sloop\Migration\Command\MakeMigrationCommand;
 use Sloop\Migration\Command\MigrateCommand;
 use Sloop\Migration\Migrator;
 use Sloop\Migration\Tests\Support\ThrowsAssertions;
+use Sloop\Migration\Tests\Unit\Stub\FullDisk;
 
 final class MakeMigrationCommandTest extends CommandTestCase
 {
@@ -295,5 +297,37 @@ final class MakeMigrationCommandTest extends CommandTestCase
 
         $this->assertNull($this->make('add_second')->message);
         $this->assertCount(2, $this->fileNames());
+    }
+
+    public function testTakesTheNextSecondThatNoOtherMigrationHas(): void
+    {
+        // Longer than the test takes, so that the current second is one of them.
+        $now = time();
+        for ($second = 0; $second < 30; ++$second) {
+            $this->application->writeMigration(date('YmdHis', $now + $second) . '_taken_' . $second, 'Taken' . $second);
+        }
+
+        $this->make('after_the_others');
+
+        $this->assertContains(date('YmdHis', $now + 30) . '_after_the_others.php', $this->fileNames());
+    }
+
+    public function testDeletesAFileThatCouldNotBeWritten(): void
+    {
+        FullDisk::mount();
+        set_error_handler(static fn (): bool => true);
+
+        try {
+            $this->assertThrows(
+                RuntimeException::class,
+                fn () => new MakeMigrationCommand()->run($this->out, new Project(FullDisk::ROOT), 'make_on_a_full_disk'),
+            );
+        } finally {
+            restore_error_handler();
+            FullDisk::unmount();
+        }
+
+        $this->assertCount(1, FullDisk::$written);
+        $this->assertSame(FullDisk::$written, FullDisk::$deleted);
     }
 }
