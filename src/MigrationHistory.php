@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use InvalidArgumentException;
 use Sloop\Database\CastMode;
 use Sloop\Database\Connection;
+use Sloop\Database\Exception\DatabaseException;
 use UnexpectedValueException;
 
 /**
@@ -55,6 +56,7 @@ final readonly class MigrationHistory
      * and the constructor holds the name to the same.
      *
      * @return bool
+     * @throws DatabaseException If the server cannot be asked
      */
     public function exists(): bool
     {
@@ -70,6 +72,7 @@ final readonly class MigrationHistory
      * Create the table unless it already exists.
      *
      * @return void
+     * @throws DatabaseException If the table cannot be created
      */
     public function createIfMissing(): void
     {
@@ -94,6 +97,7 @@ final readonly class MigrationHistory
      * where the digit comes first.
      *
      * @return list<string>
+     * @throws DatabaseException        If the history cannot be read
      * @throws UnexpectedValueException If a name comes back as anything but a string
      */
     public function appliedNames(): array
@@ -121,6 +125,7 @@ final readonly class MigrationHistory
      * configured with, and is read as a time in PHP's default timezone.
      *
      * @return list<array{name: string, batch: int, appliedTime: DateTimeImmutable}> In the order the rows were recorded
+     * @throws DatabaseException                                                     If the history cannot be read
      * @throws UnexpectedValueException                                              If a name is not a string, a batch not an integer, or a time cannot be read
      */
     public function records(): array
@@ -152,6 +157,7 @@ final readonly class MigrationHistory
      * the order in which they can be undone.
      *
      * @return list<string>
+     * @throws DatabaseException        If the history cannot be read
      * @throws UnexpectedValueException If a name comes back as anything but a string, or a batch as anything but an integer
      */
     public function namesInLastBatch(): array
@@ -167,6 +173,7 @@ final readonly class MigrationHistory
      *
      * @param  int                      $count How many migrations to list at most
      * @return list<string>
+     * @throws DatabaseException        If the history cannot be read
      * @throws UnexpectedValueException If a name comes back as anything but a string, or a batch as anything but an integer
      */
     public function lastNames(int $count): array
@@ -178,6 +185,7 @@ final readonly class MigrationHistory
      * Read the number of the most recent batch.
      *
      * @return int                      The highest batch number, or 0 when no migration has run
+     * @throws DatabaseException        If the history cannot be read
      * @throws UnexpectedValueException If the batch comes back as anything but an integer
      */
     public function lastBatch(): int
@@ -199,6 +207,7 @@ final readonly class MigrationHistory
      * @param  string                   $name  Migration name: the file name without the extension
      * @param  int                      $batch Batch the migration ran in, starting at 1
      * @return void
+     * @throws DatabaseException        If the row cannot be written
      * @throws InvalidArgumentException If the batch is less than 1
      */
     public function record(string $name, int $batch): void
@@ -215,8 +224,9 @@ final readonly class MigrationHistory
     /**
      * Remove the record of a migration, once it has been undone.
      *
-     * @param  string $name Migration name: the file name without the extension
+     * @param  string            $name Migration name: the file name without the extension
      * @return void
+     * @throws DatabaseException If the row cannot be deleted
      */
     public function delete(string $name): void
     {
@@ -232,6 +242,7 @@ final readonly class MigrationHistory
      * appliedNames() gives.
      *
      * @return list<list<string>>       Names of each batch, newest first
+     * @throws DatabaseException        If the history cannot be read
      * @throws UnexpectedValueException If a name comes back as anything but a string, or a batch as anything but an integer
      */
     private function namesByBatchNewestFirst(): array

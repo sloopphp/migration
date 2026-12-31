@@ -166,8 +166,9 @@ final class PrintedText
     /**
      * Write a line.
      *
-     * The failure is kept for later: PHP cannot catch what is thrown while it
-     * handles a buffer, and would print the text itself.
+     * The failure is kept for later: thrown from here, it would come out of
+     * the echo and stop the migration halfway, and PHP would print the text
+     * itself.
      *
      * @param  string $line Line to write
      * @return void
