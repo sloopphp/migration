@@ -186,6 +186,17 @@ final class MigrateCommandTest extends CommandTestCase
         $this->assertSame([], $this->history());
     }
 
+    public function testRefusesAConfigurationWhoseTableIsNull(): void
+    {
+        $thrown = $this->assertThrows(InvalidConfigException::class, fn () => Config::withConfig(
+            ['migration' => ['table' => null]],
+            fn () => new MigrateCommand($this->migrators)->run($this->out, $this->project),
+        ));
+
+        $this->assertSame('Config migration.table must be a string, null given.', $thrown->getMessage());
+        $this->assertSame([], $this->connections->hosts);
+    }
+
     public function testDoesNotNameAMigrationWhenAllHaveFinishedAndAutocommitStaysOn(): void
     {
         $this->application->writeMigration('20260501000000_cm_autocommit_stays_on', 'CmAutocommitStaysOn');

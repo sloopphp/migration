@@ -38,9 +38,10 @@ final readonly class MigratorFactory
     /**
      * Connect to the primary of the default pool and prepare to migrate it.
      *
-     * The settings are checked before the connection is made. A key that
-     * config/migration.php does not know is refused: with a misspelled "table"
-     * every migration would look as if it had not run.
+     * The keys and types of the settings are checked before the connection is
+     * made. A key that config/migration.php does not know is refused: with a
+     * misspelled "table" every migration would look as if it had not run. The
+     * same goes for null, which an environment variable that is not set gives.
      *
      * @param  Project                  $project Where the application is
      * @return Migrator
@@ -78,6 +79,13 @@ final readonly class MigratorFactory
             }
         }
 
-        return Config::getString('migration.table', 'migrations');
+        if (!\array_key_exists('table', $config)) {
+            return 'migrations';
+        }
+        if (!\is_string($config['table'])) {
+            throw new InvalidConfigException('Config migration.table must be a string, ' . get_debug_type($config['table']) . ' given.');
+        }
+
+        return $config['table'];
     }
 }
