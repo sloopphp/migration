@@ -543,7 +543,8 @@ final class MigratorTest extends TestCase
         $this->assertSame(
             'Migration 20260501000000_migrator_schema_change_caught did not close its transaction: a statement failed '
             . 'and ended it, so what the migration changed may be kept or lost. The migration was not recorded. Check '
-            . 'the database before you try again, and let up() throw the exception it caught.',
+            . 'the database before you try again. If up() catches an exception, let it throw that instead. A procedure '
+            . 'that fails after returning rows throws none.',
             $thrown->getMessage(),
         );
         $this->assertSame(0, $this->pdo->rollBacks);

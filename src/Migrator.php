@@ -394,9 +394,10 @@ final readonly class Migrator
      * for a transaction opened by a statement that then failed.
      *
      * A failed statement can also end the transaction: a schema change commits
-     * it, a deadlock rolls it back. A migration that catches the exception and
-     * returns is refused, because nothing tells the two apart, and recording
-     * it could hide that its changes are lost.
+     * it, a deadlock rolls it back. A migration that returns after that is
+     * refused, because nothing tells the two apart, and recording it could
+     * hide that its changes are lost. This goes unnoticed once the server has
+     * reported a success since the transaction ended.
      *
      * If the migration has turned autocommit off, it is turned back on, also
      * when the migration fails: the history change, or what the application
@@ -440,7 +441,8 @@ final readonly class Migrator
             throw new LogicException(
                 'Migration ' . $name . ' did not close its transaction: a statement failed and ended it, so what the '
                 . 'migration changed may be kept or lost. The migration ' . $historyOutcome . '. Check the database '
-                . 'before you try again, and let ' . $method . '() throw the exception it caught.',
+                . 'before you try again. If ' . $method . '() catches an exception, let it throw that instead. A '
+                . 'procedure that fails after returning rows throws none.',
             );
         }
     }
