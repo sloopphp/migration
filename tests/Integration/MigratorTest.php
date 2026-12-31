@@ -530,4 +530,17 @@ final class MigratorTest extends MigrationIntegrationTestCase
 
         $this->assertCount(2, $this->historySeenByAnotherSession());
     }
+
+    public function testAFailedMigrationThatTurnsAutocommitOffLeavesItOn(): void
+    {
+        $this->writeMigration(
+            '20260501000000_it_ac_off_fails.php',
+            'ItAcOffFails',
+            '$db->statement(\'SET autocommit = 0\'); throw new \\DomainException(\'Migration failed.\');',
+        );
+
+        $this->assertThrows(DomainException::class, fn () => $this->migrator()->run());
+
+        $this->assertSame(1, $this->autocommit());
+    }
 }

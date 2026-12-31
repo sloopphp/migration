@@ -164,6 +164,7 @@ final readonly class Migrator
      * Read the status of every migration in the directory or the history.
      *
      * @return list<MigrationStatus>
+     * @throws DatabaseException        If the history cannot be read
      * @throws RuntimeException         If the directory cannot be read
      * @throws UnexpectedValueException If a file breaks the naming convention, two files would declare the same class, or a history row cannot be read
      */
@@ -195,6 +196,7 @@ final readonly class Migrator
      *
      * @param  (Closure(string): void)|null $onStart Called with the name of each migration before its file is loaded
      * @return list<string>                 Names of the migrations applied, in the order they ran
+     * @throws DatabaseException            If the history cannot be read or written, or autocommit cannot be switched
      * @throws LogicException               If a migration leaves a transaction open
      * @throws RuntimeException             If the directory cannot be read
      * @throws UnexpectedValueException     If a file breaks the naming convention, two files would declare the same class, or a file cannot be read or does not declare a usable migration class
@@ -267,6 +269,7 @@ final readonly class Migrator
      * @param  Closure(): list<string>      $names   Reads the names of the migrations to undo, in the order to undo them
      * @param  (Closure(string): void)|null $onStart Called with the name of each migration before its down()
      * @return list<string>                 Names of the migrations undone, in the order they were undone
+     * @throws DatabaseException            If the history cannot be read or written, or autocommit cannot be switched
      * @throws LogicException               If a migration leaves a transaction open
      * @throws RuntimeException             If the directory cannot be read
      * @throws UnexpectedValueException     If a file breaks the naming convention, two files would declare the same class, a migration to undo has no file, or its file cannot be read or does not declare a usable migration class
@@ -328,6 +331,7 @@ final readonly class Migrator
      * @template T
      * @param  Closure(): T        $operation Operation to run
      * @return T
+     * @throws DatabaseException   If autocommit cannot be read or turned on
      * @throws AutocommitException If the operation has finished, but autocommit cannot be turned back off
      */
     private function withAutocommit(Closure $operation): mixed
@@ -371,6 +375,7 @@ final readonly class Migrator
      * PDO::ATTR_STRINGIFY_FETCHES.
      *
      * @return bool
+     * @throws DatabaseException If the setting cannot be read
      */
     private function autocommitIsOff(): bool
     {
@@ -387,28 +392,31 @@ final readonly class Migrator
      * committed. When the migration throws, a transaction it left open is
      * rolled back and the exception is passed on untouched.
      *
-     * If the migration has turned autocommit off, it is turned back on: the
-     * history change would be lost when the session ends.
+     * If the migration has turned autocommit off, it is turned back on, also
+     * when the migration fails: the history change, or what the application
+     * writes later, would be lost when the session ends.
      *
-     * @param  string          $name           Migration name, for the message
-     * @param  Closure(): void $call           Call to the migration's method
-     * @param  string          $method         Name of the method called, for the message
-     * @param  string          $historyOutcome What became of the history entry, for the message
+     * @param  string            $name           Migration name, for the message
+     * @param  Closure(): void   $call           Call to the migration's method
+     * @param  string            $method         Name of the method called, for the message
+     * @param  string            $historyOutcome What became of the history entry, for the message
      * @return void
-     * @throws LogicException  If the migration left a transaction open
+     * @throws DatabaseException If autocommit cannot be switched, or a transaction left open cannot be rolled back
+     * @throws LogicException    If the migration left a transaction open
      */
     private function perform(string $name, Closure $call, string $method, string $historyOutcome): void
     {
         try {
             $call();
         } catch (Throwable $e) {
-            $this->rollBackLeftOpen();
+            $this->restoreAfterFailure();
 
             throw $e;
         }
 
         if ($this->connection->inTransaction()) {
             $this->connection->rollback();
+            $this->turnAutocommitOn();
 
             throw new LogicException(
                 'Migration ' . $name . ' left a transaction open: it was rolled back and the migration '
@@ -416,29 +424,41 @@ final readonly class Migrator
             );
         }
 
-        if ($this->autocommitIsOff()) {
-            $this->connection->statement('SET autocommit = 1');
+        $this->turnAutocommitOn();
+    }
+
+    /**
+     * Roll back a transaction a failing migration left open, and turn autocommit back on.
+     *
+     * Runs while the migration's exception is on its way out, so a failure
+     * here is dropped rather than thrown in its place: the caller needs the
+     * exception that stopped the migration. After a failed rollback autocommit
+     * is left alone, because turning it on would commit the transaction.
+     *
+     * @return void
+     */
+    private function restoreAfterFailure(): void
+    {
+        try {
+            if ($this->connection->inTransaction()) {
+                $this->connection->rollback();
+            }
+
+            $this->turnAutocommitOn();
+        } catch (DatabaseException) {
         }
     }
 
     /**
-     * Roll back a transaction a failing migration left open.
-     *
-     * Runs while the migration's exception is on its way out, so a failed
-     * rollback is dropped rather than thrown in its place: the caller needs
-     * the exception that stopped the migration.
+     * Turn autocommit on if a migration has turned it off.
      *
      * @return void
+     * @throws DatabaseException If the setting cannot be read or changed
      */
-    private function rollBackLeftOpen(): void
+    private function turnAutocommitOn(): void
     {
-        if (!$this->connection->inTransaction()) {
-            return;
-        }
-
-        try {
-            $this->connection->rollback();
-        } catch (DatabaseException) {
+        if ($this->autocommitIsOff()) {
+            $this->connection->statement('SET autocommit = 1');
         }
     }
 

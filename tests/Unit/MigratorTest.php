@@ -421,6 +421,46 @@ final class MigratorTest extends TestCase
         $this->assertSame([], $this->history());
     }
 
+    public function testRunTurnsAutocommitBackOnWhenAMigrationThatTurnsItOffThrows(): void
+    {
+        $this->writeMigration(
+            '20260501000000_migrator_ac_off_throws.php',
+            'MigratorAcOffThrows',
+            '$db->statement(\'SET autocommit = 0\'); throw new \\DomainException(\'Migration failed.\');',
+        );
+
+        $this->assertThrows(DomainException::class, fn () => $this->migrator()->run());
+
+        $this->assertSame([0, 1], $this->pdo->autocommitSettings);
+    }
+
+    public function testRunTurnsAutocommitBackOnWhenAMigrationThatTurnsItOffLeavesATransactionOpen(): void
+    {
+        $this->writeMigration(
+            '20260501000000_migrator_ac_off_left_open.php',
+            'MigratorAcOffLeftOpen',
+            '$db->statement(\'SET autocommit = 0\'); $db->begin();',
+        );
+
+        $this->assertThrows(LogicException::class, fn () => $this->migrator()->run());
+
+        $this->assertSame([0, 1], $this->pdo->autocommitSettings);
+    }
+
+    public function testRunLeavesAutocommitOffWhenTheRollbackFails(): void
+    {
+        $this->writeMigration(
+            '20260501000000_migrator_ac_off_rollback_fails.php',
+            'MigratorAcOffRollbackFails',
+            '$db->statement(\'SET autocommit = 0\'); $db->begin(); throw new \\DomainException(\'Migration failed.\');',
+        );
+        $this->pdo->failRollBack = true;
+
+        $this->assertThrows(DomainException::class, fn () => $this->migrator()->run());
+
+        $this->assertSame([0], $this->pdo->autocommitSettings);
+    }
+
     public function testRunTurnsAutocommitOnAndBackOffWhenItIsOff(): void
     {
         $this->writeMigration('20260501000000_migrator_ac_run.php', 'MigratorAcRun', '');
