@@ -543,4 +543,45 @@ final class MigratorTest extends MigrationIntegrationTestCase
 
         $this->assertSame(1, $this->autocommit());
     }
+
+    public function testAFailedProcedureLeavesNothingBehind(): void
+    {
+        $this->createFailingProcedure('');
+        $this->writeMigration(
+            '20260501000000_it_ac_call_fails.php',
+            'ItAcCallFails',
+            '$db->statement(\'SET autocommit = 0\'); $db->statement(\'CALL test_migration_fails()\');',
+        );
+
+        $this->assertThrows(DatabaseException::class, fn () => $this->migrator()->run());
+
+        $this->assertSame([], static::openConnection()->select('id')->from('test_migration_notes')->get());
+        $this->assertSame(1, $this->autocommit());
+    }
+
+    public function testAMigrationThatHidesAFailedProcedureIsRefusedWhenATransactionIsOpen(): void
+    {
+        $this->createFailingProcedure('START TRANSACTION; ');
+        $this->writeMigration(
+            '20260501000000_it_call_caught.php',
+            'ItCallCaught',
+            'try { $db->statement(\'CALL test_migration_fails()\'); } catch (\\Throwable) { }',
+        );
+
+        $this->assertThrows(LogicException::class, fn () => $this->migrator()->run());
+
+        $this->assertFalse($this->connection->inTransaction());
+        $this->assertSame([], static::openConnection()->select('id')->from('test_migration_notes')->get());
+        $this->assertCount(0, $this->historySeenByAnotherSession());
+    }
+
+    private function createFailingProcedure(string $first): void
+    {
+        $this->connection->statement('CREATE TABLE test_migration_notes (id INT UNSIGNED NOT NULL PRIMARY KEY)');
+        $this->connection->statement('DROP PROCEDURE IF EXISTS test_migration_fails');
+        $this->connection->statement(
+            'CREATE PROCEDURE test_migration_fails() BEGIN ' . $first
+            . 'INSERT INTO test_migration_notes (id) VALUES (1); SIGNAL SQLSTATE \'45000\'; END',
+        );
+    }
 }

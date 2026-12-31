@@ -26,6 +26,11 @@ use PDOStatement;
  * rollBack() can also be made to fail, for the path where a rollback fails
  * while a migration's exception is on its way out, and turning autocommit off
  * can be made to fail in the same way.
+ *
+ * Two statements stand in for what only a server does. FAILING_CALL opens a
+ * transaction and fails, and inTransaction() says no until another statement
+ * is prepared, as the MySQL driver does. LOSE_CONNECTION fails, and so does
+ * every statement after it.
  */
 final class MigrationSqlite extends Sqlite
 {
@@ -42,6 +47,20 @@ final class MigrationSqlite extends Sqlite
      * @var string
      */
     private const string EXISTS_QUERY = 'SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ?';
+
+    /**
+     * Statement that opens a transaction and fails.
+     *
+     * @var string
+     */
+    public const string FAILING_CALL = 'CALL opens_a_transaction_and_fails()';
+
+    /**
+     * Statement that fails together with every one after it.
+     *
+     * @var string
+     */
+    public const string LOSE_CONNECTION = 'LOSE CONNECTION';
 
     /**
      * The autocommit setting reads return: 1 for on, 0 for off, read back as a string when given as one.
@@ -72,12 +91,50 @@ final class MigrationSqlite extends Sqlite
     public bool $failRollBack = false;
 
     /**
+     * Number of times rollBack() was called.
+     *
+     * @var int
+     */
+    public int $rollBacks = 0;
+
+    /**
+     * Whether inTransaction() still answers from before the failed statement.
+     *
+     * @var bool
+     */
+    private bool $isAnswerOutdated = false;
+
+    /**
+     * Whether every statement fails.
+     *
+     * @var bool
+     */
+    private bool $isLost = false;
+
+    /**
      * @param  string                  $query   Statement to prepare
      * @param  array<array-key, mixed> $options Driver options
      * @return PDOStatement|false      Prepared statement, or false on failure
      */
     public function prepare(string $query, array $options = []): PDOStatement|false
     {
+        $this->isAnswerOutdated = false;
+
+        if ($query === self::LOSE_CONNECTION) {
+            $this->isLost = true;
+        }
+
+        if ($this->isLost) {
+            throw new PDOException('Connection lost.');
+        }
+
+        if ($query === self::FAILING_CALL) {
+            $this->beginTransaction();
+            $this->isAnswerOutdated = true;
+
+            throw new PDOException('The procedure failed.');
+        }
+
         if ($query === 'SELECT @@autocommit AS autocommit') {
             $query = \is_string($this->autocommit)
                 ? 'SELECT \'' . $this->autocommit . '\' AS autocommit'
@@ -111,10 +168,20 @@ final class MigrationSqlite extends Sqlite
      */
     public function rollBack(): bool
     {
+        ++$this->rollBacks;
+
         if ($this->failRollBack) {
             throw new PDOException('Rollback failed.');
         }
 
         return parent::rollBack();
+    }
+
+    /**
+     * @return bool Whether a transaction is open, as far as the driver knows
+     */
+    public function inTransaction(): bool
+    {
+        return !$this->isAnswerOutdated && parent::inTransaction();
     }
 }

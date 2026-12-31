@@ -461,6 +461,59 @@ final class MigratorTest extends TestCase
         $this->assertSame([0], $this->pdo->autocommitSettings);
     }
 
+    public function testRunRollsBackWhatAFailingStatementLeftOpen(): void
+    {
+        $this->writeMigration(
+            '20260501000000_migrator_call_fails.php',
+            'MigratorCallFails',
+            '$db->statement(\'SET autocommit = 0\'); $db->statement(\'' . MigrationSqlite::FAILING_CALL . '\');',
+        );
+
+        $thrown = $this->assertThrows(DatabaseException::class, fn () => $this->migrator()->run());
+
+        $this->assertStringContainsString('The procedure failed.', $thrown->getMessage());
+        $this->assertFalse($this->pdo->inTransaction());
+        $this->assertSame([0, 1], $this->pdo->autocommitSettings);
+    }
+
+    public function testRunRefusesAMigrationThatHidesAFailingStatementWhichLeftATransactionOpen(): void
+    {
+        $this->writeMigration(
+            '20260501000000_migrator_call_caught.php',
+            'MigratorCallCaught',
+            'try { $db->statement(\'' . MigrationSqlite::FAILING_CALL . '\'); } catch (\\Throwable) { }',
+        );
+
+        $thrown = $this->assertThrows(LogicException::class, fn () => $this->migrator()->run());
+
+        $this->assertStringContainsString('left a transaction open', $thrown->getMessage());
+        $this->assertFalse($this->pdo->inTransaction());
+        $this->assertSame([], $this->history());
+    }
+
+    public function testRunRefusesATransactionAFailingStatementLeftOpenBeforeIt(): void
+    {
+        $this->assertThrows(DatabaseException::class, fn () => $this->connection->statement(MigrationSqlite::FAILING_CALL));
+
+        $thrown = $this->assertThrows(LogicException::class, fn () => $this->migrator()->run());
+
+        $this->assertStringContainsString('Cannot run migrations inside a transaction', $thrown->getMessage());
+    }
+
+    public function testRunTriesToRollBackWhenTheConnectionIsLostInATransaction(): void
+    {
+        $this->writeMigration(
+            '20260501000000_migrator_connection_lost.php',
+            'MigratorConnectionLost',
+            '$db->begin(); $db->statement(\'' . MigrationSqlite::LOSE_CONNECTION . '\');',
+        );
+
+        $thrown = $this->assertThrows(DatabaseException::class, fn () => $this->migrator()->run());
+
+        $this->assertStringContainsString('Connection lost.', $thrown->getMessage());
+        $this->assertSame(1, $this->pdo->rollBacks);
+    }
+
     public function testRunTurnsAutocommitOnAndBackOffWhenItIsOff(): void
     {
         $this->writeMigration('20260501000000_migrator_ac_run.php', 'MigratorAcRun', '');

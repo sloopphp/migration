@@ -75,7 +75,7 @@ final readonly class Migrator
      */
     public function run(?Closure $onStart = null): array
     {
-        if ($this->connection->inTransaction()) {
+        if ($this->inTransaction()) {
             throw new LogicException(
                 'Cannot run migrations inside a transaction: the first schema change would commit it.',
             );
@@ -254,7 +254,7 @@ final readonly class Migrator
      */
     private function undo(Closure $names, ?Closure $onStart): array
     {
-        if ($this->connection->inTransaction()) {
+        if ($this->inTransaction()) {
             throw new LogicException(
                 'Cannot roll back migrations inside a transaction: the first schema change would commit it.',
             );
@@ -336,7 +336,7 @@ final readonly class Migrator
      */
     private function withAutocommit(Closure $operation): mixed
     {
-        if ($this->connection->inTransaction() || !$this->autocommitIsOff()) {
+        if ($this->inTransaction() || !$this->autocommitIsOff()) {
             return $operation();
         }
 
@@ -390,7 +390,8 @@ final readonly class Migrator
      * A transaction left open is rolled back and refused, because the history
      * change that follows would join it and vanish with it if it never
      * committed. When the migration throws, a transaction it left open is
-     * rolled back and the exception is passed on untouched.
+     * rolled back and the exception is passed on untouched. This holds too
+     * for a transaction opened by a statement that then failed.
      *
      * If the migration has turned autocommit off, it is turned back on, also
      * when the migration fails: the history change, or what the application
@@ -414,7 +415,7 @@ final readonly class Migrator
             throw $e;
         }
 
-        if ($this->connection->inTransaction()) {
+        if ($this->inTransaction()) {
             $this->connection->rollback();
             $this->turnAutocommitOn();
 
@@ -440,13 +441,37 @@ final readonly class Migrator
     private function restoreAfterFailure(): void
     {
         try {
-            if ($this->connection->inTransaction()) {
+            if ($this->inTransaction()) {
                 $this->connection->rollback();
             }
 
             $this->turnAutocommitOn();
         } catch (DatabaseException) {
         }
+    }
+
+    /**
+     * Report whether the connection is inside a transaction.
+     *
+     * The driver answers from the last reply of the server that was not an
+     * error. When a statement opens a transaction and then fails, as a CALL
+     * can, the driver says no until another statement has succeeded, so one is
+     * sent before a no is believed. A yes is taken as it is: on a lost
+     * connection the statement would fail and keep the caller from rolling
+     * back.
+     *
+     * @return bool
+     * @throws DatabaseException If the server cannot be asked
+     */
+    private function inTransaction(): bool
+    {
+        if ($this->connection->inTransaction()) {
+            return true;
+        }
+
+        $this->connection->query('SELECT 1');
+
+        return $this->connection->inTransaction();
     }
 
     /**
