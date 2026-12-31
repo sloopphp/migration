@@ -202,4 +202,20 @@ final class JibTest extends MigrationIntegrationTestCase
         $this->assertStringContainsString("Applying: 20260503000000_die_halfway\n", $errors);
         $this->assertStringContainsString('Half way', $errors);
     }
+
+    public function testWorksOnAConnectionThatReturnsNumbersAsStrings(): void
+    {
+        $this->assertSame(0, $this->jib(['migrate'], stringify: true)[0]);
+        $this->assertSame([0, "There is nothing to apply.\n", ''], $this->jib(['migrate'], stringify: true));
+
+        [$code, $output] = $this->jib(['migrate:status', '--json'], stringify: true);
+        $this->assertSame(0, $code);
+        $data = $this->decode($output)['data'];
+        $this->assertIsArray($data);
+        $this->assertIsArray($data['migrations']);
+        $this->assertSame([1, 1], array_column($data['migrations'], 'batch'));
+
+        $this->assertSame(0, $this->jib(['migrate:rollback'], stringify: true)[0]);
+        $this->assertSame(['test_migration_jib_history'], $this->migrationTableNames());
+    }
 }

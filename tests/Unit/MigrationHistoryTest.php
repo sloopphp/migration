@@ -446,4 +446,23 @@ final class MigrationHistoryTest extends TestCase
 
         $this->assertSame('Migration history batch must be an integer, got string.', $thrown->getMessage());
     }
+
+    public function testReadsABatchThatTheConnectionReturnsAsAString(): void
+    {
+        $this->createSqliteTable('migrations', batchType: '');
+        $this->pdo->exec("INSERT INTO migrations (name, batch) VALUES ('20260501000000_create_users_table', '12')");
+
+        $this->assertSame(12, new MigrationHistory($this->connection, 'migrations')->lastBatch());
+    }
+
+    public function testRefusesABatchThatOnlyEndsWithANumber(): void
+    {
+        $this->createSqliteTable('migrations', batchType: '');
+        $this->pdo->exec("INSERT INTO migrations (name, batch) VALUES ('20260501000000_create_users_table', 'x2')");
+
+        $this->assertThrows(
+            UnexpectedValueException::class,
+            fn () => new MigrationHistory($this->connection, 'migrations')->lastBatch(),
+        );
+    }
 }

@@ -11,8 +11,8 @@ use UnexpectedValueException;
 /**
  * Base class for integration tests that create and drop tables.
  *
- * DDL commits implicitly, so the begin/rollback of
- * TransactionalIntegrationTestCase cannot undo what a migration test does.
+ * DDL commits implicitly, so rolling back a transaction cannot undo what a
+ * migration test does.
  * Instead every table whose name starts with `test_migration_` is dropped
  * before and after each test. Dropping before as well as after picks up the
  * tables of a run that was killed before its teardown.

@@ -135,8 +135,8 @@ final readonly class MigrationHistory
 
         foreach ($rows as $row) {
             $records[] = [
-                'name'      => $this->name($row['name'] ?? null),
-                'batch'     => $this->batch($row['batch'] ?? null),
+                'name'        => $this->name($row['name'] ?? null),
+                'batch'       => $this->batch($row['batch'] ?? null),
                 'appliedTime' => $this->appliedTime($row['applied_time'] ?? null),
             ];
         }
@@ -315,12 +315,18 @@ final readonly class MigrationHistory
     /**
      * Check a batch number read from the table.
      *
+     * It comes back as a string when the pool's options set PDO::ATTR_STRINGIFY_FETCHES.
+     *
      * @param  mixed                    $value Value read from the batch column
      * @return int
      * @throws UnexpectedValueException If the value is not an integer
      */
     private function batch(mixed $value): int
     {
+        if (\is_string($value) && preg_match('/\A\d+\z/', $value) === 1) {
+            return (int) $value;
+        }
+
         if (!\is_int($value)) {
             throw new UnexpectedValueException(
                 'Migration history batch must be an integer, got ' . get_debug_type($value) . '.',
