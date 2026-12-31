@@ -79,14 +79,14 @@ Applying: 20260501093000_create_users_table
 | `migrate:reset` | Undoes all of them | `{"rolled_back": [name]}` |
 | `migrate:status` | Shows which have run. The exit code is 0 also when some have not | `{"migrations": [{"name", "batch", "applied_time", "has_file"}]}` |
 
-They use the primary of the default connection. What a migration prints, such as with `echo`, goes with the lines like `Applying: …`: to the error output with `--json`, to the output without it.
+They use the primary of the default connection. What a migration prints, such as with `echo`, goes with the lines like `Applying: …`: to the error output with `--json`, to the output without it. Control characters in it, such as those for colors, are made visible. What a migration writes to `STDOUT` itself is not moved.
 
 `migrate:rollback` and `migrate:reset` need `--force`, unless the environment variable `APP_ENV` is `development`, `dev`, `local` or `testing`. This is about the name only: with `APP_ENV=development` and the settings of a production database, they delete its data.
 
 ### Files
 
 - A file is named with 14 digits, an underscore and a description in lowercase snake_case. The class has the name of the description in StudlyCase, and no namespace.
-- Migrations run in the order of the file names. `make:migration` uses the current time in the timezone of PHP for the digits.
+- Migrations run in the order of the file names. `make:migration` uses the current time in the timezone of PHP for the digits, or the next second that no other file has.
 - A file that is added later runs with the next `migrate`, also if its name comes before those that have run.
 
 ### up() and down()
@@ -107,7 +107,7 @@ $ php jib migrate --json 2>/dev/null
 {"error":{"message":"Stopped at migration 20260502101500_add_email_to_users after 1 applied: …","errors":{"exception":[…]}}}
 ```
 
-After a fatal error of PHP, such as for a missing `down()`, only the last line that starts with `Applying:` or `Undoing:` says it.
+A fatal error of PHP, such as for a missing `down()`, is reported in the words of PHP, without the number. The file is in the error output.
 
 After `migrate:rollback --steps=3` has stopped with `after 1 undone`, two are left to undo.
 

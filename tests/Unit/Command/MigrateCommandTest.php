@@ -262,4 +262,59 @@ final class MigrateCommandTest extends CommandTestCase
 
         $this->assertCount(1, $this->history());
     }
+
+    public function testStopsAfterTheMigrationWhoseTextCannotBeWritten(): void
+    {
+        $this->application->writeMigration('20260501000000_cm_text_is_lost', 'CmTextIsLost', 'Sloop\Migration\Tests\Unit\Stub\OpenStream::close(); echo "Lost\nLost, too\n";');
+        $this->application->writeMigration('20260502000000_cm_after_lost_text', 'CmAfterLostText');
+
+        $this->expectOutputString('');
+        $this->assertThrows(
+            TypeError::class,
+            fn () => new MigrateCommand($this->migrators)->run($this->out, $this->project),
+        );
+
+        $this->assertSame([['name' => '20260501000000_cm_text_is_lost', 'batch' => 1]], $this->history());
+    }
+
+    public function testNamesTheMigrationThatStoppedAlsoIfItsTextCannotBeWritten(): void
+    {
+        $this->application->writeMigration('20260501000000_cm_text_is_lost_and_stops', 'CmTextIsLostAndStops', 'Sloop\Migration\Tests\Unit\Stub\OpenStream::close(); echo "Lost\n"; throw new DomainException(\'Not today.\');');
+
+        $this->expectOutputString('');
+        $thrown = $this->assertThrows(
+            RuntimeException::class,
+            fn () => new MigrateCommand($this->migrators)->run($this->out, $this->project),
+        );
+
+        $this->assertSame('Stopped at migration 20260501000000_cm_text_is_lost_and_stops after 0 applied: Not today.', $thrown->getMessage());
+    }
+
+    public function testWritesTheTextOfAMigrationBeforeTheLineOfTheNextOne(): void
+    {
+        $this->application->writeMigration('20260501000000_cm_leaves_one_buffer', 'CmLeavesOneBuffer', 'ob_start(); echo "One\n";');
+        $this->application->writeMigration('20260502000000_cm_after_open_buffer', 'CmAfterOpenBuffer', 'echo "Two\n";');
+
+        $this->expectOutputString('');
+        new MigrateCommand($this->migrators)->run($this->out, $this->project);
+
+        $this->assertSame(
+            "Applying: 20260501000000_cm_leaves_one_buffer\nOne\nApplying: 20260502000000_cm_after_open_buffer\nTwo\n",
+            $this->written(),
+        );
+    }
+
+    public function testWritesTheTextAfterAMigrationThatClosesTheBuffer(): void
+    {
+        $this->application->writeMigration('20260501000000_cm_closes_the_buffer', 'CmClosesTheBuffer', 'ob_end_clean();');
+        $this->application->writeMigration('20260502000000_cm_after_closed_buffer', 'CmAfterClosedBuffer', 'echo "Two\n";');
+
+        $this->expectOutputString('');
+        new MigrateCommand($this->migrators)->run($this->out, $this->project);
+
+        $this->assertSame(
+            "Applying: 20260501000000_cm_closes_the_buffer\nApplying: 20260502000000_cm_after_closed_buffer\nTwo\n",
+            $this->written(),
+        );
+    }
 }

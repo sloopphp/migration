@@ -218,4 +218,31 @@ final class JibTest extends MigrationIntegrationTestCase
         $this->assertSame(0, $this->jib(['migrate:rollback'], stringify: true)[0]);
         $this->assertSame(['test_migration_jib_history'], $this->migrationTableNames());
     }
+
+    public function testAMissingDownIsReportedWithTheNameOfTheFile(): void
+    {
+        $this->jib(['migrate']);
+        $this->application->write('database/migrations/' . self::POSTS . '.php', '<?php final class CreatePostsTable extends Sloop\Migration\Migration { public function up(Sloop\Database\Connection $db): void {} }');
+
+        foreach (['migrate:rollback', 'migrate:reset'] as $command) {
+            [$code, $output, $errors] = $this->jib([$command, '--json']);
+
+            $this->assertNotSame(0, $code);
+            $this->assertArrayHasKey('error', $this->decode($output));
+            $this->assertStringContainsString(self::POSTS . '.php', $errors);
+        }
+        $this->assertCount(3, $this->migrationTableNames());
+    }
+
+    public function testAMigrationThatClosesEveryBufferLeavesTheJsonOfTheNextOneAlone(): void
+    {
+        $this->application->writeMigration('20260503000000_close_all', 'CloseAll', 'while (ob_get_level() > 0) { ob_end_clean(); }');
+        $this->application->writeMigration('20260504000000_say_two', 'SayTwo', 'echo "two\n";');
+
+        [$code, $output, $errors] = $this->jib(['migrate', '--json']);
+
+        $this->assertSame(0, $code);
+        $this->assertArrayHasKey('data', $this->decode($output));
+        $this->assertStringEndsWith("Applying: 20260504000000_say_two\ntwo\n", $errors);
+    }
 }

@@ -104,7 +104,7 @@ final class Progress
     private function start(string $name): void
     {
         $this->current = null;
-        $this->printed->endLine();
+        $this->printed->startAgain();
         $this->out->line($this->doing . ': ', $name);
         $this->current = $name;
         ++$this->started;
