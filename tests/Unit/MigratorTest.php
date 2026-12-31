@@ -529,17 +529,55 @@ final class MigratorTest extends TestCase
         $this->assertTrue($this->pdo->inTransaction());
     }
 
-    public function testRunRecordsAMigrationThatHidesAFailedSchemaChangeWhichCommittedItsTransaction(): void
+    public function testRunRefusesAMigrationThatHidesAFailedStatementWhichEndedItsTransaction(): void
     {
         $this->writeMigration(
             '20260501000000_migrator_schema_change_caught.php',
             'MigratorSchemaChangeCaught',
-            '$db->begin(); try { $db->statement(\'' . MigrationSqlite::FAILING_SCHEMA_CHANGE . '\'); } catch (\\Throwable) { }',
+            '$db->statement(\'SET autocommit = 0\'); $db->begin(); '
+            . 'try { $db->statement(\'' . MigrationSqlite::FAILING_SCHEMA_CHANGE . '\'); } catch (\\Throwable) { }',
         );
 
-        $this->assertSame(['20260501000000_migrator_schema_change_caught'], $this->migrator()->run());
+        $thrown = $this->assertThrows(LogicException::class, fn () => $this->migrator()->run());
 
+        $this->assertSame(
+            'Migration 20260501000000_migrator_schema_change_caught did not close its transaction: a statement failed '
+            . 'and ended it, so what the migration changed may be kept or lost. The migration was not recorded. Check '
+            . 'the database before you try again, and let up() throw the exception it caught.',
+            $thrown->getMessage(),
+        );
         $this->assertSame(0, $this->pdo->rollBacks);
+        $this->assertSame([0, 1], $this->pdo->autocommitSettings);
+        $this->assertCount(0, $this->history());
+    }
+
+    public function testRollbackRefusesAMigrationThatHidesAFailedStatementWhichEndedItsTransaction(): void
+    {
+        $this->writeMigration(
+            '20260501000000_migrator_rb_schema_change_caught.php',
+            'MigratorRbSchemaChangeCaught',
+            '',
+            '$db->begin(); try { $db->statement(\'' . MigrationSqlite::FAILING_SCHEMA_CHANGE . '\'); } catch (\\Throwable) { }',
+        );
+        $this->migrator()->run();
+
+        $thrown = $this->assertThrows(LogicException::class, fn () => $this->migrator()->rollback());
+
+        $this->assertStringContainsString('may be kept or lost. The migration was left in the history.', $thrown->getMessage());
+        $this->assertCount(1, $this->history());
+    }
+
+    public function testRunRecordsAMigrationThatGoesOnAfterAFailedStatementEndedItsTransaction(): void
+    {
+        $this->writeMigration(
+            '20260501000000_migrator_schema_change_caught_on.php',
+            'MigratorSchemaChangeCaughtOn',
+            '$db->begin(); try { $db->statement(\'' . MigrationSqlite::FAILING_SCHEMA_CHANGE . '\'); } catch (\\Throwable) { } '
+            . '$db->statement(\'CREATE TABLE logs (body TEXT)\');',
+        );
+
+        $this->assertSame(['20260501000000_migrator_schema_change_caught_on'], $this->migrator()->run());
+
         $this->assertCount(1, $this->history());
     }
 

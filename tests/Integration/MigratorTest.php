@@ -575,20 +575,44 @@ final class MigratorTest extends MigrationIntegrationTestCase
         $this->assertCount(0, $this->historySeenByAnotherSession());
     }
 
-    public function testAMigrationThatHidesAFailedSchemaChangeIsRecordedWithWhatItCommitted(): void
+    /**
+     * @return array<string, array{string, string, string, list<array{id: int}>}>
+     */
+    public static function failuresThatEndATransaction(): array
     {
+        return [
+            'a schema change commits it'         => ['it_end_commits', 'ItEndCommits', 'CREATE TABLE test_migration_notes (id INT)', [['id' => 1]]],
+            'a procedure rolls it back and fails' => ['it_end_rolls_back', 'ItEndRollsBack', 'CALL test_migration_fails()', []],
+        ];
+    }
+
+    /**
+     * @param list<array{id: int}> $kept
+     */
+    #[DataProvider('failuresThatEndATransaction')]
+    public function testAMigrationThatHidesAFailureWhichEndedItsTransactionIsNotRecorded(
+        string $file,
+        string $class,
+        string $failing,
+        array $kept,
+    ): void {
         $this->connection->statement('CREATE TABLE test_migration_notes (id INT UNSIGNED NOT NULL PRIMARY KEY)');
+        $this->connection->statement('DROP PROCEDURE IF EXISTS test_migration_fails');
+        $this->connection->statement(
+            'CREATE PROCEDURE test_migration_fails() BEGIN ROLLBACK; SIGNAL SQLSTATE \'45000\'; END',
+        );
         $this->writeMigration(
-            '20260501000000_it_schema_change_caught.php',
-            'ItSchemaChangeCaught',
+            '20260501000000_' . $file . '.php',
+            $class,
             '$db->begin(); $db->statement(\'INSERT INTO test_migration_notes (id) VALUES (1)\'); '
-            . 'try { $db->statement(\'CREATE TABLE test_migration_notes (id INT)\'); } catch (\\Throwable) { }',
+            . 'try { $db->statement(\'' . $failing . '\'); } catch (\\Throwable) { }',
         );
 
-        $this->migrator()->run();
+        $thrown = $this->assertThrows(LogicException::class, fn () => $this->migrator()->run());
 
-        $this->assertSame([['id' => 1]], static::openConnection()->select('id')->from('test_migration_notes')->get());
-        $this->assertCount(1, $this->historySeenByAnotherSession());
+        $this->assertStringContainsString('may be kept or lost', $thrown->getMessage());
+        $this->assertSame($kept, static::openConnection()->select('id')->from('test_migration_notes')->get());
+        $this->assertCount(0, $this->historySeenByAnotherSession());
     }
 
     private function createFailingProcedure(string $first): void
