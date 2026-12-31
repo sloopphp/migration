@@ -490,7 +490,7 @@ final class MigratorTest extends TestCase
         $this->assertInstanceOf(AutocommitException::class, $thrown);
         $previous = $thrown->getPrevious();
         $this->assertInstanceOf(DatabaseException::class, $previous);
-        $this->assertSame('The migrations are done, but autocommit could not be turned back off: ' . $previous->getMessage(), $thrown->getMessage());
+        $this->assertSame('Everything else is done, but autocommit could not be turned back off: ' . $previous->getMessage(), $thrown->getMessage());
         $this->assertNotSame('', $thrown->connectionName);
         $this->assertSame(
             [$previous->connectionName, $previous->sqlState, $previous->driverCode],
@@ -1383,5 +1383,25 @@ final class MigratorTest extends TestCase
         );
         $this->assertSame(['migrations', 'piers', 'ports'], $this->tables());
         $this->assertCount(2, $this->history());
+    }
+
+    public function testRunTurnsAutocommitBackOnAfterAMigrationThatTurnsItOff(): void
+    {
+        $this->writeMigration('20260501000000_migrator_ac_turns_off.php', 'MigratorAcTurnsOff', '$db->statement(\'SET autocommit = 0\');');
+        $this->writeMigration('20260502000000_migrator_ac_after_off.php', 'MigratorAcAfterOff', '');
+
+        $this->assertCount(2, $this->migrator()->run());
+
+        $this->assertSame([0, 1], $this->pdo->autocommitSettings);
+    }
+
+    public function testStatusDoesNotSpeakOfMigrationsWhenAutocommitCannotBeTurnedBackOff(): void
+    {
+        $this->pdo->autocommit               = 0;
+        $this->pdo->failTurningAutocommitOff = true;
+
+        $thrown = $this->assertThrows(AutocommitException::class, fn () => $this->migrator()->status());
+
+        $this->assertStringStartsWith('Everything else is done, but ', $thrown->getMessage());
     }
 }

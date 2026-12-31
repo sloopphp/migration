@@ -208,7 +208,7 @@ final class MigrateCommandTest extends CommandTestCase
             fn () => new MigrateCommand($this->migrators)->run($this->out, $this->project),
         );
 
-        $this->assertStringStartsWith('The migrations are done, but autocommit could not be turned back off: ', $thrown->getMessage());
+        $this->assertStringStartsWith('Everything else is done, but autocommit could not be turned back off: ', $thrown->getMessage());
         $this->assertCount(1, $this->history());
     }
 

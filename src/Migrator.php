@@ -69,6 +69,7 @@ final readonly class Migrator
      * @param  (Closure(string): void)|null $onStart Called with the name of each migration before its file is loaded; what it throws stops the run
      * @return list<string>                 Names of the migrations applied, in the order they ran
      * @throws LogicException               If the connection is inside a transaction, or a migration leaves one open
+     * @throws DatabaseException            If the history cannot be read or written, or autocommit cannot be switched
      * @throws RuntimeException             If the directory cannot be read
      * @throws UnexpectedValueException     If a file breaks the naming convention, two files would declare the same class, or a file cannot be read or does not declare a usable migration class
      */
@@ -105,6 +106,7 @@ final readonly class Migrator
      * @return list<string>                 Names of the migrations undone, in the order they were undone
      * @throws InvalidArgumentException     If the number of migrations is less than 1
      * @throws LogicException               If the connection is inside a transaction, or a migration leaves one open
+     * @throws DatabaseException            If the history cannot be read or written, or autocommit cannot be switched
      * @throws RuntimeException             If the directory cannot be read
      * @throws UnexpectedValueException     If a file breaks the naming convention, two files would declare the same class, a migration to undo has no file, or its file cannot be read or does not declare a usable migration class
      */
@@ -131,6 +133,7 @@ final readonly class Migrator
      * @param  (Closure(string): void)|null $onStart Called with the name of each migration before its down(); what it throws stops the reset
      * @return list<string>                 Names of the migrations undone, in the order they were undone
      * @throws LogicException               If the connection is inside a transaction, or a migration leaves one open
+     * @throws DatabaseException            If the history cannot be read or written, or autocommit cannot be switched
      * @throws RuntimeException             If the directory cannot be read
      * @throws UnexpectedValueException     If a file breaks the naming convention, two files would declare the same class, a migration to undo has no file, or its file cannot be read or does not declare a usable migration class
      */
@@ -148,6 +151,7 @@ final readonly class Migrator
      * the table is not created, so this can be called inside a transaction.
      *
      * @return list<MigrationStatus>
+     * @throws DatabaseException        If the history cannot be read, or autocommit cannot be switched
      * @throws RuntimeException         If the directory cannot be read
      * @throws UnexpectedValueException If a file breaks the naming convention, two files would declare the same class, or a history row cannot be read
      */
@@ -242,6 +246,7 @@ final readonly class Migrator
      * @param  (Closure(string): void)|null $onStart Called with the name of each migration before its down()
      * @return list<string>                 Names of the migrations undone, in the order they were undone
      * @throws LogicException               If the connection is inside a transaction, or a migration leaves one open
+     * @throws DatabaseException            If the history cannot be read or written, or autocommit cannot be switched
      * @throws RuntimeException             If the directory cannot be read
      * @throws UnexpectedValueException     If a file breaks the naming convention, two files would declare the same class, a migration to undo has no file, or its file cannot be read or does not declare a usable migration class
      */
@@ -348,7 +353,7 @@ final readonly class Migrator
             $this->connection->statement('SET autocommit = 0');
         } catch (DatabaseException $e) {
             throw new AutocommitException(
-                'The migrations are done, but autocommit could not be turned back off: ' . $e->getMessage(),
+                'Everything else is done, but autocommit could not be turned back off: ' . $e->getMessage(),
                 $e->connectionName,
                 $e->sqlState,
                 $e->driverCode,
@@ -382,6 +387,9 @@ final readonly class Migrator
      * committed. When the migration throws, a transaction it left open is
      * rolled back and the exception is passed on untouched.
      *
+     * If the migration has turned autocommit off, it is turned back on: the
+     * history change would be lost when the session ends.
+     *
      * @param  string          $name           Migration name, for the message
      * @param  Closure(): void $call           Call to the migration's method
      * @param  string          $method         Name of the method called, for the message
@@ -406,6 +414,10 @@ final readonly class Migrator
                 'Migration ' . $name . ' left a transaction open: it was rolled back and the migration '
                 . $historyOutcome . '. Commit or roll back inside ' . $method . '().',
             );
+        }
+
+        if ($this->autocommitIsOff()) {
+            $this->connection->statement('SET autocommit = 1');
         }
     }
 

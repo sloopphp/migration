@@ -521,4 +521,13 @@ final class MigratorTest extends MigrationIntegrationTestCase
         $this->assertSame([], static::openConnection()->select('id')->from('test_migration_notes')->get());
     }
 
+    public function testRunCommitsTheRecordOfAMigrationThatTurnsAutocommitOff(): void
+    {
+        $this->writeMigration('20260501000000_it_ac_turns_off.php', 'ItAcTurnsOff', '$db->statement(\'SET autocommit = 0\');');
+        $this->writeMigration('20260502000000_it_ac_after_off.php', 'ItAcAfterOff', '$db->statement(\'SET autocommit = 0\');');
+
+        $this->assertCount(2, $this->migrator()->run());
+
+        $this->assertCount(2, $this->historySeenByAnotherSession());
+    }
 }
