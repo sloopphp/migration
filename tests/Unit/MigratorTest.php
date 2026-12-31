@@ -500,6 +500,26 @@ final class MigratorTest extends TestCase
         $this->assertStringContainsString('Cannot run migrations inside a transaction', $thrown->getMessage());
     }
 
+    public function testRollbackRefusesATransactionAFailingStatementLeftOpenBeforeIt(): void
+    {
+        $this->assertThrows(DatabaseException::class, fn () => $this->connection->statement(MigrationSqlite::FAILING_CALL));
+
+        $thrown = $this->assertThrows(LogicException::class, fn () => $this->migrator()->rollback());
+
+        $this->assertStringContainsString('Cannot roll back migrations inside a transaction', $thrown->getMessage());
+    }
+
+    public function testStatusLeavesAutocommitAloneInATransactionAFailingStatementLeftOpen(): void
+    {
+        $this->pdo->autocommit = 0;
+        $this->assertThrows(DatabaseException::class, fn () => $this->connection->statement(MigrationSqlite::FAILING_CALL));
+
+        $this->migrator()->status();
+
+        $this->assertSame([], $this->pdo->autocommitSettings);
+        $this->assertTrue($this->pdo->inTransaction());
+    }
+
     public function testRunTriesToRollBackWhenTheConnectionIsLostInATransaction(): void
     {
         $this->writeMigration(
