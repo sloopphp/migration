@@ -79,7 +79,7 @@ Applying: 20260501093000_create_users_table
 | `migrate:reset` | Undoes all of them | `{"rolled_back": [name]}` |
 | `migrate:status` | Shows which have run. The exit code is 0 also when some have not | `{"migrations": [{"name", "batch", "applied_time", "has_file"}]}` |
 
-They use the primary of the default connection. What a migration prints, such as with `echo`, goes with the lines like `Applying: …`: to the error output with `--json`, to the output without it. Control characters in it, such as those for colors, are made visible. What a migration writes to `STDOUT` itself, or prints after it has closed the output buffer, is not moved.
+They use the primary of the default connection. What a migration prints, such as with `echo`, goes with the lines like `Applying: …`: to the error output with `--json`, to the output without it. Control characters in it, such as those for colors, are made visible. What a migration writes to `STDOUT` itself, or prints after it has closed the output buffer, stays in the output, also with `--json`.
 
 `migrate:rollback` and `migrate:reset` need `--force`, unless the environment variable `APP_ENV` is `development`, `dev`, `local` or `testing`. This is about the name only: with `APP_ENV=development` and the settings of a production database, they delete its data.
 
