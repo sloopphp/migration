@@ -575,6 +575,22 @@ final class MigratorTest extends MigrationIntegrationTestCase
         $this->assertCount(0, $this->historySeenByAnotherSession());
     }
 
+    public function testAMigrationThatHidesAFailedSchemaChangeIsRecordedWithWhatItCommitted(): void
+    {
+        $this->connection->statement('CREATE TABLE test_migration_notes (id INT UNSIGNED NOT NULL PRIMARY KEY)');
+        $this->writeMigration(
+            '20260501000000_it_schema_change_caught.php',
+            'ItSchemaChangeCaught',
+            '$db->begin(); $db->statement(\'INSERT INTO test_migration_notes (id) VALUES (1)\'); '
+            . 'try { $db->statement(\'CREATE TABLE test_migration_notes (id INT)\'); } catch (\\Throwable) { }',
+        );
+
+        $this->migrator()->run();
+
+        $this->assertSame([['id' => 1]], static::openConnection()->select('id')->from('test_migration_notes')->get());
+        $this->assertCount(1, $this->historySeenByAnotherSession());
+    }
+
     private function createFailingProcedure(string $first): void
     {
         $this->connection->statement('CREATE TABLE test_migration_notes (id INT UNSIGNED NOT NULL PRIMARY KEY)');

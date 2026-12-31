@@ -69,7 +69,7 @@ final readonly class Migrator
      * @param  (Closure(string): void)|null $onStart Called with the name of each migration before its file is loaded; what it throws stops the run
      * @return list<string>                 Names of the migrations applied, in the order they ran
      * @throws LogicException               If the connection is inside a transaction, or a migration leaves one open
-     * @throws DatabaseException            If the history cannot be read or written, or autocommit cannot be switched
+     * @throws DatabaseException            If the history cannot be read or written, autocommit cannot be switched, or the server cannot be asked whether a transaction is open
      * @throws RuntimeException             If the directory cannot be read
      * @throws UnexpectedValueException     If a file breaks the naming convention, two files would declare the same class, or a file cannot be read or does not declare a usable migration class
      */
@@ -106,7 +106,7 @@ final readonly class Migrator
      * @return list<string>                 Names of the migrations undone, in the order they were undone
      * @throws InvalidArgumentException     If the number of migrations is less than 1
      * @throws LogicException               If the connection is inside a transaction, or a migration leaves one open
-     * @throws DatabaseException            If the history cannot be read or written, or autocommit cannot be switched
+     * @throws DatabaseException            If the history cannot be read or written, autocommit cannot be switched, or the server cannot be asked whether a transaction is open
      * @throws RuntimeException             If the directory cannot be read
      * @throws UnexpectedValueException     If a file breaks the naming convention, two files would declare the same class, a migration to undo has no file, or its file cannot be read or does not declare a usable migration class
      */
@@ -133,7 +133,7 @@ final readonly class Migrator
      * @param  (Closure(string): void)|null $onStart Called with the name of each migration before its down(); what it throws stops the reset
      * @return list<string>                 Names of the migrations undone, in the order they were undone
      * @throws LogicException               If the connection is inside a transaction, or a migration leaves one open
-     * @throws DatabaseException            If the history cannot be read or written, or autocommit cannot be switched
+     * @throws DatabaseException            If the history cannot be read or written, autocommit cannot be switched, or the server cannot be asked whether a transaction is open
      * @throws RuntimeException             If the directory cannot be read
      * @throws UnexpectedValueException     If a file breaks the naming convention, two files would declare the same class, a migration to undo has no file, or its file cannot be read or does not declare a usable migration class
      */
@@ -151,7 +151,7 @@ final readonly class Migrator
      * the table is not created, so this can be called inside a transaction.
      *
      * @return list<MigrationStatus>
-     * @throws DatabaseException        If the history cannot be read, or autocommit cannot be switched
+     * @throws DatabaseException        If the history cannot be read, autocommit cannot be switched, or the server cannot be asked whether a transaction is open
      * @throws RuntimeException         If the directory cannot be read
      * @throws UnexpectedValueException If a file breaks the naming convention, two files would declare the same class, or a history row cannot be read
      */
@@ -196,7 +196,7 @@ final readonly class Migrator
      *
      * @param  (Closure(string): void)|null $onStart Called with the name of each migration before its file is loaded
      * @return list<string>                 Names of the migrations applied, in the order they ran
-     * @throws DatabaseException            If the history cannot be read or written, or autocommit cannot be switched
+     * @throws DatabaseException            If the history cannot be read or written, autocommit cannot be switched, or the server cannot be asked whether a transaction is open
      * @throws LogicException               If a migration leaves a transaction open
      * @throws RuntimeException             If the directory cannot be read
      * @throws UnexpectedValueException     If a file breaks the naming convention, two files would declare the same class, or a file cannot be read or does not declare a usable migration class
@@ -248,7 +248,7 @@ final readonly class Migrator
      * @param  (Closure(string): void)|null $onStart Called with the name of each migration before its down()
      * @return list<string>                 Names of the migrations undone, in the order they were undone
      * @throws LogicException               If the connection is inside a transaction, or a migration leaves one open
-     * @throws DatabaseException            If the history cannot be read or written, or autocommit cannot be switched
+     * @throws DatabaseException            If the history cannot be read or written, autocommit cannot be switched, or the server cannot be asked whether a transaction is open
      * @throws RuntimeException             If the directory cannot be read
      * @throws UnexpectedValueException     If a file breaks the naming convention, two files would declare the same class, a migration to undo has no file, or its file cannot be read or does not declare a usable migration class
      */
@@ -269,7 +269,7 @@ final readonly class Migrator
      * @param  Closure(): list<string>      $names   Reads the names of the migrations to undo, in the order to undo them
      * @param  (Closure(string): void)|null $onStart Called with the name of each migration before its down()
      * @return list<string>                 Names of the migrations undone, in the order they were undone
-     * @throws DatabaseException            If the history cannot be read or written, or autocommit cannot be switched
+     * @throws DatabaseException            If the history cannot be read or written, autocommit cannot be switched, or the server cannot be asked whether a transaction is open
      * @throws LogicException               If a migration leaves a transaction open
      * @throws RuntimeException             If the directory cannot be read
      * @throws UnexpectedValueException     If a file breaks the naming convention, two files would declare the same class, a migration to undo has no file, or its file cannot be read or does not declare a usable migration class
@@ -331,7 +331,7 @@ final readonly class Migrator
      * @template T
      * @param  Closure(): T        $operation Operation to run
      * @return T
-     * @throws DatabaseException   If autocommit cannot be read or turned on
+     * @throws DatabaseException   If autocommit cannot be read or turned on, or the server cannot be asked whether a transaction is open
      * @throws AutocommitException If the operation has finished, but autocommit cannot be turned back off
      */
     private function withAutocommit(Closure $operation): mixed
@@ -402,7 +402,7 @@ final readonly class Migrator
      * @param  string            $method         Name of the method called, for the message
      * @param  string            $historyOutcome What became of the history entry, for the message
      * @return void
-     * @throws DatabaseException If autocommit cannot be switched, or a transaction left open cannot be rolled back
+     * @throws DatabaseException If autocommit cannot be switched, a transaction left open cannot be rolled back, or the server cannot be asked whether a transaction is open
      * @throws LogicException    If the migration left a transaction open
      */
     private function perform(string $name, Closure $call, string $method, string $historyOutcome): void
@@ -454,22 +454,28 @@ final readonly class Migrator
      * Report whether the connection is inside a transaction.
      *
      * The driver answers from the last reply of the server that was not an
-     * error. When a statement opens a transaction and then fails, as a CALL
-     * can, the driver says no until another statement has succeeded, so one is
-     * sent before a no is believed. A yes is taken as it is: on a lost
-     * connection the statement would fail and keep the caller from rolling
-     * back.
+     * error. A statement that fails may have opened a transaction, as a CALL
+     * can, or committed one, as a schema change does, and the driver does not
+     * know until another statement has succeeded, so one is sent first. When
+     * that fails, as on a lost connection, a transaction the driver knows of
+     * counts as open, so that the caller still tries to roll it back.
      *
      * @return bool
-     * @throws DatabaseException If the server cannot be asked
+     * @throws DatabaseException If the server cannot be asked and the driver knows of no transaction
      */
     private function inTransaction(): bool
     {
-        if ($this->connection->inTransaction()) {
-            return true;
-        }
+        $wasOpen = $this->connection->inTransaction();
 
-        $this->connection->query('SELECT 1');
+        try {
+            $this->connection->query('SELECT 1');
+        } catch (DatabaseException $e) {
+            if ($wasOpen) {
+                return true;
+            }
+
+            throw $e;
+        }
 
         return $this->connection->inTransaction();
     }

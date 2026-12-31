@@ -500,6 +500,15 @@ final class MigratorTest extends TestCase
         $this->assertStringContainsString('Cannot run migrations inside a transaction', $thrown->getMessage());
     }
 
+    public function testRunStopsWhenTheServerCannotBeAskedForATransaction(): void
+    {
+        $this->pdo->failAsking = true;
+
+        $thrown = $this->assertThrows(DatabaseException::class, fn () => $this->migrator()->run());
+
+        $this->assertStringContainsString('Asking failed.', $thrown->getMessage());
+    }
+
     public function testRollbackRefusesATransactionAFailingStatementLeftOpenBeforeIt(): void
     {
         $this->assertThrows(DatabaseException::class, fn () => $this->connection->statement(MigrationSqlite::FAILING_CALL));
@@ -518,6 +527,20 @@ final class MigratorTest extends TestCase
 
         $this->assertSame([], $this->pdo->autocommitSettings);
         $this->assertTrue($this->pdo->inTransaction());
+    }
+
+    public function testRunRecordsAMigrationThatHidesAFailedSchemaChangeWhichCommittedItsTransaction(): void
+    {
+        $this->writeMigration(
+            '20260501000000_migrator_schema_change_caught.php',
+            'MigratorSchemaChangeCaught',
+            '$db->begin(); try { $db->statement(\'' . MigrationSqlite::FAILING_SCHEMA_CHANGE . '\'); } catch (\\Throwable) { }',
+        );
+
+        $this->assertSame(['20260501000000_migrator_schema_change_caught'], $this->migrator()->run());
+
+        $this->assertSame(0, $this->pdo->rollBacks);
+        $this->assertCount(1, $this->history());
     }
 
     public function testRunTriesToRollBackWhenTheConnectionIsLostInATransaction(): void

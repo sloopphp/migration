@@ -27,10 +27,11 @@ use PDOStatement;
  * while a migration's exception is on its way out, and turning autocommit off
  * can be made to fail in the same way.
  *
- * Two statements stand in for what only a server does. FAILING_CALL opens a
- * transaction and fails, and inTransaction() says no until another statement
- * is prepared, as the MySQL driver does. LOSE_CONNECTION fails, and so does
- * every statement after it.
+ * Three statements stand in for what only a server does. FAILING_CALL opens a
+ * transaction and fails, FAILING_SCHEMA_CHANGE commits one and fails, and
+ * inTransaction() keeps its answer from before until another statement is
+ * prepared, as the MySQL driver does. LOSE_CONNECTION fails, and so does every
+ * statement after it.
  */
 final class MigrationSqlite extends Sqlite
 {
@@ -54,6 +55,13 @@ final class MigrationSqlite extends Sqlite
      * @var string
      */
     public const string FAILING_CALL = 'CALL opens_a_transaction_and_fails()';
+
+    /**
+     * Statement that commits the open transaction and fails.
+     *
+     * @var string
+     */
+    public const string FAILING_SCHEMA_CHANGE = 'CREATE TABLE commits_and_fails';
 
     /**
      * Statement that fails together with every one after it.
@@ -84,6 +92,13 @@ final class MigrationSqlite extends Sqlite
     public bool $failTurningAutocommitOff = false;
 
     /**
+     * Whether the statement that asks the server for its state fails.
+     *
+     * @var bool
+     */
+    public bool $failAsking = false;
+
+    /**
      * Whether rollBack() fails instead of rolling back.
      *
      * @var bool
@@ -98,11 +113,11 @@ final class MigrationSqlite extends Sqlite
     public int $rollBacks = 0;
 
     /**
-     * Whether inTransaction() still answers from before the failed statement.
+     * What inTransaction() answers from before a failed statement, or null when it knows.
      *
-     * @var bool
+     * @var bool|null
      */
-    private bool $isAnswerOutdated = false;
+    private ?bool $outdatedAnswer = null;
 
     /**
      * Whether every statement fails.
@@ -118,22 +133,7 @@ final class MigrationSqlite extends Sqlite
      */
     public function prepare(string $query, array $options = []): PDOStatement|false
     {
-        $this->isAnswerOutdated = false;
-
-        if ($query === self::LOSE_CONNECTION) {
-            $this->isLost = true;
-        }
-
-        if ($this->isLost) {
-            throw new PDOException('Connection lost.');
-        }
-
-        if ($query === self::FAILING_CALL) {
-            $this->beginTransaction();
-            $this->isAnswerOutdated = true;
-
-            throw new PDOException('The procedure failed.');
-        }
+        $this->failLikeAServer($query);
 
         if ($query === 'SELECT @@autocommit AS autocommit') {
             $query = \is_string($this->autocommit)
@@ -164,6 +164,47 @@ final class MigrationSqlite extends Sqlite
     }
 
     /**
+     * Fail for the statements that stand in for what a server does.
+     *
+     * @param  string       $query Statement about to be prepared
+     * @return void
+     * @throws PDOException If the statement fails
+     */
+    private function failLikeAServer(string $query): void
+    {
+        $wasInTransaction     = $this->inTransaction();
+        $this->outdatedAnswer = null;
+
+        if ($query === self::LOSE_CONNECTION) {
+            $this->isLost = true;
+        }
+
+        if ($this->isLost) {
+            $this->outdatedAnswer = $wasInTransaction;
+
+            throw new PDOException('Connection lost.');
+        }
+
+        if ($query === 'SELECT 1' && $this->failAsking) {
+            throw new PDOException('Asking failed.');
+        }
+
+        if ($query === self::FAILING_CALL) {
+            $this->beginTransaction();
+            $this->outdatedAnswer = $wasInTransaction;
+
+            throw new PDOException('The procedure failed.');
+        }
+
+        if ($query === self::FAILING_SCHEMA_CHANGE) {
+            $this->commit();
+            $this->outdatedAnswer = $wasInTransaction;
+
+            throw new PDOException('The schema change failed.');
+        }
+    }
+
+    /**
      * @return bool True when the transaction was rolled back
      */
     public function rollBack(): bool
@@ -182,6 +223,6 @@ final class MigrationSqlite extends Sqlite
      */
     public function inTransaction(): bool
     {
-        return !$this->isAnswerOutdated && parent::inTransaction();
+        return $this->outdatedAnswer ?? parent::inTransaction();
     }
 }
