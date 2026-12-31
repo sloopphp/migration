@@ -60,8 +60,8 @@ final class Progress
      *
      * What is thrown before the first migration starts is passed on untouched,
      * and so is what the output throws when it does not take the line of a
-     * migration, and what is thrown after the last one has finished: no
-     * migration has stopped then.
+     * migration or what the one before it printed, and what is thrown after
+     * the last one has finished: no migration has stopped then.
      *
      * @param  Closure(Closure(string): void): list<string> $task Runs the migrations and calls what it is given before each one
      * @return list<string>                                 Names of the migrations
