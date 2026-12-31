@@ -25,6 +25,8 @@ abstract class CommandTestCase extends TestCase
 
     protected Project $project;
 
+    protected MigrationSqlite $server;
+
     protected Connection $connection;
 
     protected SingleConnectionFactory $connections;
@@ -42,11 +44,12 @@ abstract class CommandTestCase extends TestCase
     {
         $this->application = new ApplicationDirectory();
         $this->project     = new Project($this->application->path);
-        $this->connection  = new Connection(new MigrationSqlite('sqlite::memory:', null, null, [
+        $this->server      = new MigrationSqlite('sqlite::memory:', null, null, [
             PDO::ATTR_EMULATE_PREPARES   => false,
             PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-        ]), 'command_test');
+        ]);
+        $this->connection  = new Connection($this->server, 'command_test');
         $this->connections = new SingleConnectionFactory($this->connection);
         $this->migrators   = new MigratorFactory(new ConnectionManager(
             'main',

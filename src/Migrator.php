@@ -321,8 +321,9 @@ final readonly class Migrator
      * dropped, so the exception passed on is the operation's own.
      *
      * @template T
-     * @param  Closure(): T $operation Operation to run
+     * @param  Closure(): T        $operation Operation to run
      * @return T
+     * @throws AutocommitException If the operation has finished, but autocommit cannot be turned back off
      */
     private function withAutocommit(Closure $operation): mixed
     {
@@ -343,7 +344,17 @@ final readonly class Migrator
             throw $e;
         }
 
-        $this->connection->statement('SET autocommit = 0');
+        try {
+            $this->connection->statement('SET autocommit = 0');
+        } catch (DatabaseException $e) {
+            throw new AutocommitException(
+                'The migrations are done, but autocommit could not be turned back off: ' . $e->getMessage(),
+                $e->connectionName,
+                $e->sqlState,
+                $e->driverCode,
+                $e,
+            );
+        }
 
         return $result;
     }

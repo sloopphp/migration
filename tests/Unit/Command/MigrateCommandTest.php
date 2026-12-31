@@ -10,6 +10,7 @@ use RuntimeException;
 use Sloop\Config\Config;
 use Sloop\Config\InvalidConfigException;
 use Sloop\Database\Exception\DatabaseException;
+use Sloop\Migration\AutocommitException;
 use Sloop\Migration\Command\MigrateCommand;
 use Sloop\Migration\Tests\Support\ThrowsAssertions;
 use Sloop\Terminal\Output;
@@ -183,5 +184,71 @@ final class MigrateCommandTest extends CommandTestCase
         $this->assertThrows(TypeError::class, fn () => new MigrateCommand($this->migrators)->run($out, $this->project));
 
         $this->assertSame([], $this->history());
+    }
+
+    public function testDoesNotNameAMigrationWhenAllHaveFinishedAndAutocommitStaysOn(): void
+    {
+        $this->application->writeMigration('20260501000000_cm_autocommit_stays_on', 'CmAutocommitStaysOn');
+        $this->server->autocommit               = 0;
+        $this->server->failTurningAutocommitOff = true;
+
+        $thrown = $this->assertThrows(
+            AutocommitException::class,
+            fn () => new MigrateCommand($this->migrators)->run($this->out, $this->project),
+        );
+
+        $this->assertStringStartsWith('The migrations are done, but autocommit could not be turned back off: ', $thrown->getMessage());
+        $this->assertCount(1, $this->history());
+    }
+
+    public function testWritesWhatMigrationsPrintAfterTheirLine(): void
+    {
+        $this->application->writeMigration('20260501000000_cm_prints', 'CmPrints', 'echo \'1 \'; echo "row\r\n2 rows\n\n3"; echo \'!\';');
+        $this->application->writeMigration('20260502000000_cm_prints_more', 'CmPrintsMore', 'echo "done\n";');
+
+        $this->expectOutputString('');
+        new MigrateCommand($this->migrators)->run($this->out, $this->project);
+
+        $this->assertSame(
+            "Applying: 20260501000000_cm_prints\n1 row\n2 rows\n\n3!\nApplying: 20260502000000_cm_prints_more\ndone\n",
+            $this->written(),
+        );
+    }
+
+    public function testWritesWhatTheMigrationPrintedThatStopped(): void
+    {
+        $this->application->writeMigration('20260501000000_cm_prints_and_stops', 'CmPrintsAndStops', 'echo \'Half way\'; throw new DomainException(\'Not today.\');');
+
+        $this->expectOutputString('');
+        $this->assertThrows(
+            RuntimeException::class,
+            fn () => new MigrateCommand($this->migrators)->run($this->out, $this->project),
+        );
+
+        $this->assertSame("Applying: 20260501000000_cm_prints_and_stops\nHalf way\n", $this->written());
+    }
+
+    public function testClosesTheOutputBuffersThatAMigrationLeavesOpen(): void
+    {
+        $this->application->writeMigration('20260501000000_cm_leaves_buffers', 'CmLeavesBuffers', 'ob_start(); ob_start(); echo \'In a buffer\';');
+        $level = ob_get_level();
+
+        $this->expectOutputString('');
+        new MigrateCommand($this->migrators)->run($this->out, $this->project);
+
+        $this->assertSame($level, ob_get_level());
+        $this->assertSame("Applying: 20260501000000_cm_leaves_buffers\nIn a buffer\n", $this->written());
+    }
+
+    public function testDoesNotNameAMigrationWhenTheTextAfterTheLastOneCannotBeWritten(): void
+    {
+        $this->application->writeMigration('20260501000000_cm_last_text', 'CmLastText', 'echo \'Lost\'; Sloop\Migration\Tests\Unit\Stub\OpenStream::close();');
+
+        $this->assertThrows(
+            TypeError::class,
+            fn () => new MigrateCommand($this->migrators)->run($this->out, $this->project),
+        );
+
+        $this->assertCount(1, $this->history());
     }
 }

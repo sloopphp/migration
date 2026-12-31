@@ -36,6 +36,7 @@ final class JibTest extends MigrationIntegrationTestCase
                     'username' => getenv('DB_USER') ?: 'sloop',
                     'password' => getenv('DB_PASS') ?: 'secret',
                     'prefix'   => 'test_migration_',
+                    'options'  => [PDO::ATTR_STRINGIFY_FETCHES => getenv('SLOOP_TEST_STRINGIFY') === '1'],
                 ]],
             ];
             PHP);
@@ -65,9 +66,9 @@ final class JibTest extends MigrationIntegrationTestCase
      * @param  list<string>               $words
      * @return array{int, string, string}
      */
-    private function jib(array $words, ?string $environment = 'testing'): array
+    private function jib(array $words, ?string $environment = 'testing', bool $stringify = false): array
     {
-        $variables = [...getenv(), 'SLOOP_TEST_APPLICATION' => $this->application->path];
+        $variables = [...getenv(), 'SLOOP_TEST_APPLICATION' => $this->application->path, 'SLOOP_TEST_STRINGIFY' => $stringify ? '1' : '0'];
         unset($variables['APP_ENV']);
         if ($environment !== null) {
             $variables['APP_ENV'] = $environment;
@@ -172,5 +173,33 @@ final class JibTest extends MigrationIntegrationTestCase
         $this->assertIsString($data['files'][0]);
         $this->assertFileExists($this->application->path . '/' . $data['files'][0]);
         $this->assertSame(1, $this->jib(['migrate'])[0]);
+    }
+
+    public function testWhatAMigrationPrintsStaysOutOfTheJson(): void
+    {
+        $this->application->writeMigration('20260503000000_say_things', 'SayThings', 'echo "3 rows moved\n";', 'echo \'undone\';');
+
+        [$code, $output, $errors] = $this->jib(['migrate', '--json']);
+        $this->assertSame(0, $code);
+        $this->assertSame(['data' => ['applied' => [self::USERS, self::POSTS, '20260503000000_say_things']]], $this->decode($output));
+        $this->assertStringEndsWith("Applying: 20260503000000_say_things\n3 rows moved\n", $errors);
+
+        $this->assertSame(
+            [0, '{"data":{"rolled_back":["20260503000000_say_things"]}}' . "\n", "Undoing: 20260503000000_say_things\nundone\n"],
+            $this->jib(['migrate:rollback', '--steps=1', '--json']),
+        );
+    }
+
+    public function testWhatAMigrationPrintsBeforeAFatalErrorStaysOutOfTheJson(): void
+    {
+        $this->application->writeMigration('20260503000000_die_halfway', 'DieHalfway', 'echo \'Half way\'; require __DIR__ . \'/../../broken.php\';');
+        $this->application->write('broken.php', '<?php final class CannotBeExtended {} class ExtendsIt extends CannotBeExtended {}');
+
+        [$code, $output, $errors] = $this->jib(['migrate', '--json']);
+
+        $this->assertNotSame(0, $code);
+        $this->assertArrayHasKey('error', $this->decode($output));
+        $this->assertStringContainsString("Applying: 20260503000000_die_halfway\n", $errors);
+        $this->assertStringContainsString('Half way', $errors);
     }
 }

@@ -79,7 +79,7 @@ Applying: 20260501093000_create_users_table
 | `migrate:reset` | Undoes all of them | `{"rolled_back": [name]}` |
 | `migrate:status` | Shows which have run. The exit code is 0 also when some have not | `{"migrations": [{"name", "batch", "applied_time", "has_file"}]}` |
 
-They use the primary of the default connection.
+They use the primary of the default connection. What a migration prints, such as with `echo`, goes with the lines like `Applying: …`: to the error output with `--json`, to the output without it.
 
 `migrate:rollback` and `migrate:reset` need `--force`, unless the environment variable `APP_ENV` is `development`, `dev`, `local` or `testing`. This is about the name only: with `APP_ENV=development` and the settings of a production database, they delete its data.
 
@@ -107,11 +107,13 @@ $ php jib migrate --json 2>/dev/null
 {"error":{"message":"Stopped at migration 20260502101500_add_email_to_users after 1 applied: …","errors":{"exception":[…]}}}
 ```
 
+After a fatal error of PHP, such as for a missing `down()`, only the last line that starts with `Applying:` or `Undoing:` says it.
+
 After `migrate:rollback --steps=3` has stopped with `after 1 undone`, two are left to undo.
 
 ### Configuration
 
-The names of the migrations that have run are kept in the table `migrations`, with the table prefix of the connection. To name it otherwise, create `config/migration.php`:
+The names of the migrations that have run are kept in the table `migrations`, with the table prefix of the connection. Its columns are `id`, `name`, `batch` and `applied_time`. To name the table otherwise, create `config/migration.php`:
 
 ```php
 <?php

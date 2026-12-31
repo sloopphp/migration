@@ -15,6 +15,7 @@ use RuntimeException;
 use Sloop\Database\Connection;
 use Sloop\Database\Exception\DatabaseException;
 use Sloop\Database\Query\Grammar;
+use Sloop\Migration\AutocommitException;
 use Sloop\Migration\MigrationStatus;
 use Sloop\Migration\Migrator;
 use Sloop\Migration\Tests\Support\ThrowsAssertions;
@@ -484,7 +485,17 @@ final class MigratorTest extends TestCase
         $this->pdo->autocommit               = 0;
         $this->pdo->failTurningAutocommitOff = true;
 
-        $this->assertThrows(DatabaseException::class, fn () => $this->migrator()->run());
+        $thrown = $this->assertThrows(DatabaseException::class, fn () => $this->migrator()->run());
+
+        $this->assertInstanceOf(AutocommitException::class, $thrown);
+        $previous = $thrown->getPrevious();
+        $this->assertInstanceOf(DatabaseException::class, $previous);
+        $this->assertSame('The migrations are done, but autocommit could not be turned back off: ' . $previous->getMessage(), $thrown->getMessage());
+        $this->assertNotSame('', $thrown->connectionName);
+        $this->assertSame(
+            [$previous->connectionName, $previous->sqlState, $previous->driverCode],
+            [$thrown->connectionName, $thrown->sqlState, $thrown->driverCode],
+        );
     }
 
     public function testRollbackTurnsAutocommitOnAndBackOffWhenItIsOff(): void

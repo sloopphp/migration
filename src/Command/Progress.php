@@ -6,20 +6,28 @@ namespace Sloop\Migration\Command;
 
 use Closure;
 use RuntimeException;
+use Sloop\Migration\AutocommitException;
 use Sloop\Terminal\Output;
 use Sloop\Terminal\WriteException;
 use Throwable;
 use TypeError;
 
 /**
- * Writes a line for each migration that starts, and says where a run stopped.
+ * Writes a line for each migration that starts and what it prints, and says where a run stopped.
  *
  * @internal Used by the commands.
  */
 final class Progress
 {
     /**
-     * Name of the migration that has started last, or null while none has or its line is being written.
+     * What the migrations print.
+     *
+     * @var PrintedText
+     */
+    private readonly PrintedText $printed;
+
+    /**
+     * Name of the migration that has started last, or null while none has, its line is being written, or all have finished.
      *
      * @var string|null
      */
@@ -44,13 +52,15 @@ final class Progress
         private readonly string $doing,
         private readonly string $done,
     ) {
+        $this->printed = new PrintedText($out);
     }
 
     /**
      * Run migrations, and add to a failure which one stopped and how many were finished before it.
      *
      * What is thrown before the first migration starts is passed on untouched,
-     * and so is what the output throws when it does not take a line: no
+     * and so is what the output throws when it does not take the line of a
+     * migration, and what is thrown after the last one has finished: no
      * migration has stopped then.
      *
      * @param  Closure(Closure(string): void): list<string> $task Runs the migrations and calls what it is given before each one
@@ -61,7 +71,14 @@ final class Progress
     public function follow(Closure $task): array
     {
         try {
-            return $task($this->start(...));
+            return $this->printed->during(function () use ($task): array {
+                $names         = $task($this->start(...));
+                $this->current = null;
+
+                return $names;
+            });
+        } catch (AutocommitException $exception) {
+            throw $exception;
         } catch (Throwable $exception) {
             if ($this->current === null) {
                 throw $exception;
@@ -87,6 +104,7 @@ final class Progress
     private function start(string $name): void
     {
         $this->current = null;
+        $this->printed->endLine();
         $this->out->line($this->doing . ': ', $name);
         $this->current = $name;
         ++$this->started;
