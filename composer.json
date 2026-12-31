@@ -1,0 +1,71 @@
+{
+    "name": "sloopphp/migration",
+    "description": "Database migrations for the Sloop framework, with commands to create, apply, undo and list them",
+    "type": "library",
+    "license": "MIT",
+    "keywords": ["migration", "database", "mysql", "mariadb", "schema", "php"],
+    "homepage": "https://github.com/sloopphp/migration",
+    "authors": [
+        {
+            "name": "Daisuke Miura"
+        }
+    ],
+    "repositories": [
+        { "type": "vcs", "url": "https://github.com/sloopphp/console" },
+        { "type": "vcs", "url": "https://github.com/sloopphp/framework" },
+        { "type": "vcs", "url": "https://github.com/sloopphp/terminal" }
+    ],
+    "require": {
+        "php": "^8.5",
+        "sloopphp/console": "dev-main",
+        "sloopphp/framework": "dev-main",
+        "sloopphp/terminal": "dev-main"
+    },
+    "require-dev": {
+        "ext-pdo": "*",
+        "ext-pdo_sqlite": "*",
+        "friendsofphp/php-cs-fixer": "^3.0",
+        "infection/infection": "^0.35.0",
+        "phpcompatibility/php-compatibility": "^10.0@alpha",
+        "phpstan/extension-installer": "^1.4",
+        "phpstan/phpstan": "^2.1",
+        "phpstan/phpstan-deprecation-rules": "^2.0",
+        "phpstan/phpstan-strict-rules": "^2.0",
+        "phpunit/phpunit": "^13.2",
+        "rector/rector": "^2.4",
+        "shipmonk/composer-dependency-analyser": "^1.8",
+        "slevomat/coding-standard": "^8.28",
+        "squizlabs/php_codesniffer": "^4.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "Sloop\\Migration\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Sloop\\Migration\\Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "sloop": {
+            "jib": {
+                "make:migration": "Sloop\\Migration\\Command\\MakeMigrationCommand",
+                "migrate": "Sloop\\Migration\\Command\\MigrateCommand",
+                "migrate:reset": "Sloop\\Migration\\Command\\ResetCommand",
+                "migrate:rollback": "Sloop\\Migration\\Command\\RollbackCommand",
+                "migrate:status": "Sloop\\Migration\\Command\\StatusCommand"
+            }
+        }
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true,
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {
+            "dealerdirect/phpcodesniffer-composer-installer": true,
+            "infection/extension-installer": true,
+            "phpstan/extension-installer": true
+        }
+    }
+}
